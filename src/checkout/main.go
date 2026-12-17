@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -254,7 +253,7 @@ func (cs *checkout) PlaceOrder(ctx context.Context, req *pb.PlaceOrderRequest) (
 		total = money.Must(money.Sum(total, multPrice))
 	}
 
-	totalPriceFloat, _ := strconv.ParseFloat(fmt.Sprintf("%d.%02d", total.GetUnits(), total.GetNanos()/10000000), 64)
+	totalPriceFloat := moneyToTelemetryFloat(total)
 
 	chargeStart := time.Now()
 	txID, err := cs.chargeCard(ctx, total, req.CreditCard)
@@ -304,7 +303,7 @@ func (cs *checkout) PlaceOrder(ctx context.Context, req *pb.PlaceOrderRequest) (
 		Items:              prep.orderItems,
 	}
 
-	shippingCostFloat, _ := strconv.ParseFloat(fmt.Sprintf("%d.%02d", prep.shippingCostLocalized.GetUnits(), prep.shippingCostLocalized.GetNanos()/10000000), 64)
+	shippingCostFloat := moneyToTelemetryFloat(prep.shippingCostLocalized)
 	span.SetAttributes(
 		attribute.String("demo.order.id", orderID.String()),
 		attribute.Float64("demo.shipping.amount", shippingCostFloat),
@@ -347,6 +346,12 @@ func (cs *checkout) PlaceOrder(ctx context.Context, req *pb.PlaceOrderRequest) (
 	return resp, nil
 }
 
+// moneyToTelemetryFloat converts money to a float for telemetry only,
+// keeping the full fractional part, including sub-cent and negative nanos.
+func moneyToTelemetryFloat(m *pb.Money) float64 {
+	return float64(m.GetUnits()) + float64(m.GetNanos())/1e9
+}
+
 type orderPrep struct {
 	orderItems            []*pb.OrderItem
 	cartItems             []*pb.CartItem
@@ -383,7 +388,7 @@ func (cs *checkout) prepareOrderItemsAndShippingQuoteFromCart(ctx context.Contex
 	for _, ci := range cartItems {
 		totalCart += ci.Quantity
 	}
-	shippingCostFloat, _ := strconv.ParseFloat(fmt.Sprintf("%d.%02d", shippingPrice.GetUnits(), shippingPrice.GetNanos()/10000000), 64)
+	shippingCostFloat := moneyToTelemetryFloat(shippingPrice)
 
 	span.SetAttributes(
 		attribute.Float64("demo.shipping.amount", shippingCostFloat),
