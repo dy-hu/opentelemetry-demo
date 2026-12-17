@@ -62,6 +62,25 @@ var (
 
 const emailRequestTimeout = time.Second
 
+// emailFailureCategory maps an email error to a fixed category so raw
+// downstream text, which may contain recipient details, is never logged.
+func emailFailureCategory(err error) string {
+	msg := err.Error()
+	switch {
+	case strings.HasPrefix(msg, "failed POST to email service: expected"):
+		return "unexpected_status"
+	case strings.Contains(msg, "deadline exceeded"):
+		return "timeout"
+	case strings.HasPrefix(msg, "failed POST to email service"):
+		return "request_failed"
+	case strings.HasPrefix(msg, "failed to create request"):
+		return "request_creation_failed"
+	case strings.HasPrefix(msg, "failed to marshal"):
+		return "marshal_failed"
+	}
+	return "unknown"
+}
+
 type checkout struct {
 	productCatalogSvcAddr string
 	cartSvcAddr           string
@@ -324,8 +343,9 @@ func (cs *checkout) PlaceOrder(ctx context.Context, req *pb.PlaceOrderRequest) (
 	)
 
 	if err := cs.sendOrderConfirmation(ctx, req.Email, orderResult); err != nil {
-		logger.WarnContext(ctx, "failed to send order confirmation: "+err.Error(),
-			slog.Any("error", err),
+		category := emailFailureCategory(err)
+		logger.WarnContext(ctx, "failed to send order confirmation: "+category,
+			slog.String("error", category),
 			slog.String("demo.order.id", orderID.String()),
 		)
 	} else {
