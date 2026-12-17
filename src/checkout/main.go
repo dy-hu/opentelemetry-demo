@@ -516,7 +516,11 @@ func (cs *checkout) chargeCard(ctx context.Context, amount *pb.Money, paymentInf
 	if err != nil {
 		return "", fmt.Errorf("could not charge the card: %w", err)
 	}
-	return paymentResp.GetTransactionId(), nil
+	txID := paymentResp.GetTransactionId()
+	if strings.TrimSpace(txID) == "" {
+		return "", fmt.Errorf("payment service returned an empty transaction ID")
+	}
+	return txID, nil
 }
 
 func (cs *checkout) sendOrderConfirmation(ctx context.Context, email string, order *pb.OrderResult) error {
