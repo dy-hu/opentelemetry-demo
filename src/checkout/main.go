@@ -334,8 +334,15 @@ func (cs *checkout) PlaceOrder(ctx context.Context, req *pb.PlaceOrderRequest) (
 		)
 	}
 
-	// send to kafka only if kafka broker address is set
-	if cs.kafkaBrokerSvcAddr != "" {
+	// send to kafka only if kafka broker address is set and a producer exists
+	handoff := decideKafkaHandoff(cs.kafkaBrokerSvcAddr, cs.KafkaProducerClient)
+	if handoff == kafkaHandoffMissingClient {
+		logger.WarnContext(ctx, "kafka is configured but no producer client is available; order was not published",
+			slog.String("messaging.destination.name", kafka.Topic),
+			slog.String("demo.order.id", orderID.String()),
+		)
+	}
+	if handoff == kafkaHandoffPublish {
 		logger.InfoContext(ctx, fmt.Sprintf("Publishing order %s to Kafka topic %s", orderID.String(), kafka.Topic),
 			slog.String("demo.order.id", orderID.String()),
 			slog.String("messaging.destination.name", kafka.Topic),
@@ -677,6 +684,26 @@ func (cs *checkout) sendToPostProcessor(ctx context.Context, result *pb.OrderRes
 			slog.Int64("demo.kafka.producer.simulated_messages", ffValue),
 		)
 	}
+}
+
+type kafkaHandoff int
+
+const (
+	kafkaHandoffDisabled kafkaHandoff = iota
+	kafkaHandoffMissingClient
+	kafkaHandoffPublish
+)
+
+// decideKafkaHandoff separates intentionally disabled publishing (no broker
+// address) from a configured broker whose producer client is missing.
+func decideKafkaHandoff(brokerAddr string, client sarama.AsyncProducer) kafkaHandoff {
+	if brokerAddr == "" {
+		return kafkaHandoffDisabled
+	}
+	if client != nil {
+		return kafkaHandoffMissingClient
+	}
+	return kafkaHandoffPublish
 }
 
 func createProducerSpan(ctx context.Context, msg *sarama.ProducerMessage) trace.Span {
