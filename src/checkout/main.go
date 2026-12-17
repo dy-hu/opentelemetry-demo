@@ -60,7 +60,10 @@ var (
 	tracer trace.Tracer
 )
 
-const emailRequestTimeout = time.Second
+const (
+	emailRequestTimeout  = time.Second
+	shippingQuoteTimeout = 3 * time.Second
+)
 
 type checkout struct {
 	productCatalogSvcAddr string
@@ -421,7 +424,10 @@ func (cs *checkout) quoteShipping(ctx context.Context, address *pb.Address, item
 		return nil, fmt.Errorf("failed to marshal ship order request: %+v", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, "POST", cs.shippingSvcAddr+"/get-quote", bytes.NewBuffer(quotePayload))
+	quoteCtx, cancel := context.WithTimeout(ctx, shippingQuoteTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(quoteCtx, "POST", cs.shippingSvcAddr+"/get-quote", bytes.NewBuffer(quotePayload))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %+v", err)
 	}
