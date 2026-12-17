@@ -294,7 +294,7 @@ func (cs *checkout) PlaceOrder(ctx context.Context, req *pb.PlaceOrderRequest) (
 	shippingTrackingAttribute := attribute.String("demo.shipping.tracking.id", shippingTrackingID)
 	span.AddEvent("shipped", trace.WithAttributes(shippingTrackingAttribute))
 
-	_ = cs.emptyUserCart(ctx, req.UserId)
+	cs.clearCartAfterOrder(ctx, orderID.String(), req.UserId)
 
 	orderResult := &pb.OrderResult{
 		OrderId:            orderID.String(),
@@ -467,6 +467,19 @@ func (cs *checkout) emptyUserCart(ctx context.Context, userID string) error {
 		return fmt.Errorf("failed to empty user cart during checkout: %+v", err)
 	}
 	return nil
+}
+
+// clearCartAfterOrder empties the cart once the order is paid and shipped.
+// A failure is logged with the order ID and is neither retried nor returned,
+// so a completed order is never turned into an error response.
+func (cs *checkout) clearCartAfterOrder(ctx context.Context, userID, orderID string) {
+	if err := cs.emptyUserCart(ctx, userID); err != nil {
+		logger.WarnContext(ctx, "failed to empty cart after order: "+err.Error(),
+			slog.Any("error", err),
+			slog.String("user.id", userID),
+			slog.String("demo.order.id", orderID),
+		)
+	}
 }
 
 func (cs *checkout) prepOrderItems(ctx context.Context, items []*pb.CartItem, userCurrency string) ([]*pb.OrderItem, error) {
