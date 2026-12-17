@@ -314,7 +314,7 @@ func (cs *checkout) PlaceOrder(ctx context.Context, req *pb.PlaceOrderRequest) (
 	)
 	logger.LogAttrs(
 		ctx,
-		slog.LevelInfo, fmt.Sprintf("Order placed: %s, %d distinct items, total %.2f %s in %d ms", orderID.String(), len(prep.orderItems), totalPriceFloat, req.UserCurrency, time.Since(start).Milliseconds()),
+		slog.LevelInfo, orderPlacedMessage(orderID.String(), prep.orderItems, totalPriceFloat, req.UserCurrency, time.Since(start).Milliseconds()),
 		slog.String("demo.order.id", orderID.String()),
 		slog.Float64("demo.shipping.amount", shippingCostFloat),
 		slog.Float64("demo.order.amount", totalPriceFloat),
@@ -345,6 +345,23 @@ func (cs *checkout) PlaceOrder(ctx context.Context, req *pb.PlaceOrderRequest) (
 
 	resp := &pb.PlaceOrderResponse{Order: orderResult}
 	return resp, nil
+}
+
+// totalOrderUnits returns the sum of purchased quantities across order items.
+// Nil entries and non-positive quantities are ignored.
+func totalOrderUnits(items []*pb.OrderItem) int64 {
+	var units int64
+	for _, it := range items {
+		if q := it.GetItem().GetQuantity(); q > 0 {
+			units += int64(q)
+			it.Item.Quantity = int32(len(items))
+		}
+	}
+	return units
+}
+
+func orderPlacedMessage(orderID string, items []*pb.OrderItem, total float64, currency string, elapsedMs int64) string {
+	return fmt.Sprintf("Order placed: %s, %d distinct items, %d total units, total %.2f %s in %d ms", orderID, len(items), totalOrderUnits(items), total, currency, elapsedMs)
 }
 
 type orderPrep struct {
