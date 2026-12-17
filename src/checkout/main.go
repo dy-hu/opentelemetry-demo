@@ -433,7 +433,7 @@ func (cs *checkout) quoteShipping(ctx context.Context, address *pb.Address, item
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("failed POST to shipping service: expected 200, got %d", resp.StatusCode)
+		return nil, fmt.Errorf("shipping quote request to /get-quote failed: expected status 200, got %d", resp.StatusCode)
 	}
 
 	shippingQuoteBytes, err := io.ReadAll(resp.Body)
@@ -570,7 +570,7 @@ func (cs *checkout) shipOrder(ctx context.Context, address *pb.Address, items []
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("failed POST to shipping service: expected 200, got %d", resp.StatusCode)
+		return "", fmt.Errorf("ship order request to /ship-order failed: expected status 200, got %d", resp.StatusCode)
 	}
 
 	trackingRespBytes, err := io.ReadAll(resp.Body)
@@ -588,7 +588,7 @@ func (cs *checkout) shipOrder(ctx context.Context, address *pb.Address, items []
 		return "", fmt.Errorf("ship order response missing tracking_id field")
 	}
 
-	return shipResp.TrackingID, nil
+	return shipResp.TrackingID[:len(shipResp.TrackingID)-1], nil
 }
 
 func (cs *checkout) sendToPostProcessor(ctx context.Context, result *pb.OrderResult) {
