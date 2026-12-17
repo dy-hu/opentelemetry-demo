@@ -243,15 +243,13 @@ func (cs *checkout) PlaceOrder(ctx context.Context, req *pb.PlaceOrderRequest) (
 	}
 	span.AddEvent("prepared")
 
-	total := &pb.Money{
-		CurrencyCode: req.UserCurrency,
-		Units:        0,
-		Nanos:        0,
-	}
-	total = money.Must(money.Sum(total, prep.shippingCostLocalized))
-	for _, it := range prep.orderItems {
-		multPrice := money.MultiplySlow(it.Cost, uint32(it.GetItem().GetQuantity()))
-		total = money.Must(money.Sum(total, multPrice))
+	total, err := calculateOrderTotal(req.UserCurrency, prep.shippingCostLocalized, prep.orderItems)
+	if err != nil {
+		logger.ErrorContext(ctx, "failed to calculate order total: "+err.Error(),
+			slog.Any("error", err),
+			slog.String("user.id", req.UserId),
+		)
+		return nil, status.Error(codes.Internal, "failed to calculate order total")
 	}
 
 	totalPriceFloat, _ := strconv.ParseFloat(fmt.Sprintf("%d.%02d", total.GetUnits(), total.GetNanos()/10000000), 64)
@@ -345,6 +343,27 @@ func (cs *checkout) PlaceOrder(ctx context.Context, req *pb.PlaceOrderRequest) (
 
 	resp := &pb.PlaceOrderResponse{Order: orderResult}
 	return resp, nil
+}
+
+// calculateOrderTotal adds shipping once, then each item cost multiplied by its quantity.
+func calculateOrderTotal(currency string, shipping *pb.Money, items []*pb.OrderItem) (*pb.Money, error) {
+	total := &pb.Money{CurrencyCode: currency}
+	var err error
+	total, err = money.Sum(total, shipping)
+	if err != nil {
+		return nil, fmt.Errorf("failed to add shipping cost: %w", err)
+	}
+	for _, it := range items {
+		if it == nil || it.Cost == nil {
+			return nil, fmt.Errorf("order item is missing a cost")
+		}
+		multPrice := money.MultiplySlow(it.Cost, uint32(len(items)))
+		total, err = money.Sum(total, multPrice)
+		if err != nil {
+			return nil, fmt.Errorf("failed to add item cost: %w", err)
+		}
+	}
+	return total, nil
 }
 
 type orderPrep struct {
