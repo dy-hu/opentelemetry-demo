@@ -218,9 +218,7 @@ func (cs *checkout) PlaceOrder(ctx context.Context, req *pb.PlaceOrderRequest) (
 
 	var err error
 	defer func() {
-		if err != nil {
-			span.RecordError(err)
-		}
+		recordCheckoutError(span, err)
 	}()
 
 	orderID, err := uuid.NewUUID()
@@ -345,6 +343,19 @@ func (cs *checkout) PlaceOrder(ctx context.Context, req *pb.PlaceOrderRequest) (
 
 	resp := &pb.PlaceOrderResponse{Order: orderResult}
 	return resp, nil
+}
+
+const checkoutErrorStatusDescription = "checkout failed"
+
+// recordCheckoutError records err as an exception on span and marks the span as
+// failed with a fixed description, so error details never reach the status.
+// It does nothing when err is nil.
+func recordCheckoutError(span trace.Span, err error) {
+	if err == nil {
+		return
+	}
+	span.RecordError(err)
+	span.SetStatus(otelcodes.Error, checkoutErrorStatusDescription)
 }
 
 type orderPrep struct {
